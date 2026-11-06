@@ -7,7 +7,7 @@
         'type' => 'library',
         'install_path' => __DIR__ . '/../',
         'aliases' => array(),
-        'dev' => false,
+        'dev' => true,
     ),
     'versions' => array(
         'aws/aws-crt-php' => array(
@@ -286,24 +286,6 @@
             'reference' => '4043974240ca7dc3c2bec3c158588148b605b206',
             'type' => 'library',
             'install_path' => __DIR__ . '/../mexitek/phpcolors',
-            'aliases' => array(),
-            'dev_requirement' => false,
-        ),
-        'microsoft/azure-storage-blob' => array(
-            'pretty_version' => '1.5.4',
-            'version' => '1.5.4.0',
-            'reference' => '1023ce1dbf062351a32ca5ec72ad1fd4a504f1bf',
-            'type' => 'library',
-            'install_path' => __DIR__ . '/../microsoft/azure-storage-blob',
-            'aliases' => array(),
-            'dev_requirement' => false,
-        ),
-        'microsoft/azure-storage-common' => array(
-            'pretty_version' => '1.5.2',
-            'version' => '1.5.2.0',
-            'reference' => '8ca7b1bf4c9ca7c663e75a02a0035b05b37196a0',
-            'type' => 'library',
-            'install_path' => __DIR__ . '/../microsoft/azure-storage-common',
             'aliases' => array(),
             'dev_requirement' => false,
         ),
