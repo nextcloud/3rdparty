@@ -3,7 +3,6 @@
 namespace Doctrine\DBAL\Driver\PDO;
 
 use Doctrine\DBAL\Driver\Exception\UnknownParameterType;
-use Doctrine\DBAL\Driver\PDO\PDOException as DriverPDOException;
 use Doctrine\DBAL\Driver\Result as ResultInterface;
 use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\Driver\Statement as StatementInterface;
@@ -116,7 +115,7 @@ final class Connection implements ServerInfoAwareConnection
         try {
             return $this->connection->beginTransaction();
         } catch (PDOException $exception) {
-            throw DriverPDOException::new($exception);
+            throw Exception::new($exception);
         }
     }
 
@@ -125,7 +124,12 @@ final class Connection implements ServerInfoAwareConnection
         try {
             return $this->connection->commit();
         } catch (PDOException $exception) {
-            throw DriverPDOException::new($exception);
+            try {
+                $this->connection->rollBack();
+            } catch (PDOException $e) {
+            }
+
+            throw Exception::new($exception);
         }
     }
 
@@ -134,7 +138,7 @@ final class Connection implements ServerInfoAwareConnection
         try {
             return $this->connection->rollBack();
         } catch (PDOException $exception) {
-            throw DriverPDOException::new($exception);
+            throw Exception::new($exception);
         }
     }
 
