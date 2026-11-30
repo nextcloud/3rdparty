@@ -716,6 +716,7 @@ class Connection
     {
         $this->_conn                   = null;
         $this->transactionNestingLevel = 0;
+        $this->isRollbackOnly          = false;
     }
 
     /**
@@ -1291,7 +1292,7 @@ class Connection
 
             $successful = true;
         } finally {
-            if (! $successful) {
+            if (! $successful && $this->isTransactionActive()) {
                 $this->rollBack();
             }
         }
@@ -1302,12 +1303,12 @@ class Connection
 
             $shouldRollback = false;
         } catch (TheDriverException $t) {
-            $convertedException = $this->handleDriverException($t, null);
-            $shouldRollback     = ! (
-                $convertedException instanceof TransactionRolledBack
-                || $convertedException instanceof UniqueConstraintViolationException
-                || $convertedException instanceof ForeignKeyConstraintViolationException
-                || $convertedException instanceof DeadlockException
+            $shouldRollback = ! (
+                $t instanceof TransactionRolledBack
+                || $t instanceof UniqueConstraintViolationException
+                || $t instanceof ForeignKeyConstraintViolationException
+                || $t instanceof DeadlockException
+                || $t instanceof ConnectionLost
             );
 
             throw $t;
@@ -1388,7 +1389,19 @@ class Connection
                 $logger->startQuery('"START TRANSACTION"');
             }
 
-            $connection->beginTransaction();
+            $successful = false;
+
+            try {
+                $connection->beginTransaction();
+
+                $successful = true;
+            } catch (TheDriverException $e) {
+                throw $this->convertException($e);
+            } finally {
+                if (! $successful && $this->autoCommit) {
+                    $this->transactionNestingLevel = 0;
+                }
+            }
 
             if ($logger !== null) {
                 $logger->stopQuery();
@@ -1398,7 +1411,14 @@ class Connection
                 $logger->startQuery('"SAVEPOINT"');
             }
 
-            $this->createSavepoint($this->_getNestedTransactionSavePointName());
+            try {
+                $this->createSavepoint($this->_getNestedTransactionSavePointName());
+            } catch (Throwable $t) {
+                $this->leaveNestedTransaction(! $t instanceof ConnectionException);
+
+                throw $t;
+            }
+
             if ($logger !== null) {
                 $logger->stopQuery();
             }
@@ -1451,9 +1471,19 @@ class Connection
 
         try {
             if ($this->transactionNestingLevel === 1) {
-                $result = $this->doCommit($connection);
+                try {
+                    $result = $this->doCommit($connection);
+                } catch (TheDriverException $e) {
+                    throw $this->convertException($e);
+                }
             } elseif ($this->nestTransactionsWithSavepoints) {
-                $this->releaseSavepoint($this->_getNestedTransactionSavePointName());
+                try {
+                    $this->releaseSavepoint($this->_getNestedTransactionSavePointName());
+                } catch (Throwable $t) {
+                    $this->isRollbackOnly = $this->isTransactionActive();
+
+                    throw $t;
+                }
             }
         } finally {
             $this->updateTransactionStateAfterCommit();
@@ -1462,9 +1492,29 @@ class Connection
         return $result;
     }
 
+    /**
+     * Leaves a nested transaction unless losing the connection has already ended it.
+     */
+    private function leaveNestedTransaction(bool $rollbackOnly): void
+    {
+        if ($this->transactionNestingLevel === 0) {
+            return;
+        }
+
+        --$this->transactionNestingLevel;
+
+        if (! $rollbackOnly) {
+            return;
+        }
+
+        $this->isRollbackOnly = true;
+    }
+
     private function updateTransactionStateAfterCommit(): void
     {
-        --$this->transactionNestingLevel;
+        if ($this->transactionNestingLevel !== 0) {
+            --$this->transactionNestingLevel;
+        }
 
         $eventManager = $this->getEventManager();
 
@@ -1479,7 +1529,7 @@ class Connection
             $eventManager->dispatchEvent(Events::onTransactionCommit, new TransactionCommitEventArgs($this));
         }
 
-        if ($this->autoCommit !== false || $this->transactionNestingLevel !== 0) {
+        if ($this->autoCommit !== false || $this->transactionNestingLevel !== 0 || ! $this->isConnected()) {
             return;
         }
 
@@ -1551,8 +1601,14 @@ class Connection
             }
 
             $this->transactionNestingLevel = 0;
-            $connection->rollBack();
-            $this->isRollbackOnly = false;
+            $this->isRollbackOnly          = false;
+
+            try {
+                $connection->rollBack();
+            } catch (TheDriverException $e) {
+                throw $this->convertException($e);
+            }
+
             if ($logger !== null) {
                 $logger->stopQuery();
             }
@@ -1565,8 +1621,16 @@ class Connection
                 $logger->startQuery('"ROLLBACK TO SAVEPOINT"');
             }
 
-            $this->rollbackSavepoint($this->_getNestedTransactionSavePointName());
-            --$this->transactionNestingLevel;
+            $rollbackOnly = true;
+
+            try {
+                $this->rollbackSavepoint($this->_getNestedTransactionSavePointName());
+
+                $rollbackOnly = false;
+            } finally {
+                $this->leaveNestedTransaction($rollbackOnly);
+            }
+
             if ($logger !== null) {
                 $logger->stopQuery();
             }

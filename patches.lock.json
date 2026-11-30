@@ -1,5 +1,5 @@
 {
-    "_hash": "b4e32d44e218dadfa54660ce7dacf1ae38c89af7c26cb22a690764ebc08e3b4f",
+    "_hash": "e4d2ef66fcd0698781706d347c44ad20f1d560dfaa1d3d52312ba703cd357395",
     "patches": {
         "wapmorgan/mp3info": [
             {
@@ -41,6 +41,18 @@
                 "description": "Remove callable serialization",
                 "url": ".patches/sabre-xml-remove-callable-serialization.patch",
                 "sha256": "96ff87a1eac6c0c8094f121b73cf1672aa21d991aa3cefb2a5435f2476f1026e",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:composer.patches.json"
+                }
+            }
+        ],
+        "doctrine/dbal": [
+            {
+                "package": "doctrine/dbal",
+                "description": "Fix the transaction state and the errors after failed begin, commit, savepoint or rollback",
+                "url": ".patches/dbal-transaction-failures.diff",
+                "sha256": "1ba5919e6a06672dfaf6af9b823f495255b108cd42ce83e3ac6fc4d09157adc4",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:composer.patches.json"

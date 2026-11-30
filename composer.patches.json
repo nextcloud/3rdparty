@@ -9,6 +9,9 @@
 		},
 		"sabre/xml": {
 			"Remove callable serialization": ".patches/sabre-xml-remove-callable-serialization.patch"
+		},
+		"doctrine/dbal": {
+			"Fix the transaction state and the errors after failed begin, commit, savepoint or rollback": ".patches/dbal-transaction-failures.diff"
 		}
 	}
 }
