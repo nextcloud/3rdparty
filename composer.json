@@ -26,7 +26,7 @@
 		"deepdiver/zipstreamer": "^3.0.1",
 		"deepdiver1975/tarstreamer": "^2.1.0",
 		"doctrine/dbal": "^3.10.7",
-		"egulias/email-validator": "^4.0.4",
+		"egulias/email-validator": "^4.0.5",
 		"fusonic/opengraph": "^3.0.0",
 		"giggsey/libphonenumber-for-php-lite": "^9.0.43",
 		"guzzlehttp/guzzle": "^7.15.6",
