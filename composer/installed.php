@@ -410,9 +410,9 @@
             'dev_requirement' => false,
         ),
         'phpseclib/phpseclib' => array(
-            'pretty_version' => '2.0.55',
-            'version' => '2.0.55.0',
-            'reference' => 'd73c9e019a895be83b18a2ccccfa7e2b0a648743',
+            'pretty_version' => '2.0.57',
+            'version' => '2.0.57.0',
+            'reference' => 'b848e11ad7610af49acefd5f7219a96d9b4e01c7',
             'type' => 'library',
             'install_path' => __DIR__ . '/../phpseclib/phpseclib',
             'aliases' => array(),
