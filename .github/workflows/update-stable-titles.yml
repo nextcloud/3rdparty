@@ -3,9 +3,7 @@
 name: Update PRs titles
 
 on:
-  # pull_request_target is not suppressed by "[skip ci]" in the head commit, pull_request is
-  # Safe as nothing from the PR is checked out or executed
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
+  pull_request:
     types: [opened, edited]
     branches:
       - master
