@@ -747,10 +747,12 @@ class SSH2
     /**
      * Current Timeout
      *
+     * Counts down from the timeout. false means there's no timeout; 0 can't mean that since the countdown can end on it
+     *
      * @see self::_get_channel_packet()
      * @access private
      */
-    var $curTimeout;
+    var $curTimeout = false;
 
     /**
      * Keep Alive Interval
@@ -1154,6 +1156,16 @@ class SSH2
     var $strict_kex_flag = false;
 
     /**
+     * Time of last read/write network activity
+     *
+     * @see self::_key_exchange()
+     * @see self::getKEXCount()
+     * @var int
+     * @access private
+     */
+    var $kex_count = 0;
+
+    /**
      * Default Constructor.
      *
      * $host can either be a string, representing the host, or a stream resource.
@@ -1346,7 +1358,7 @@ class SSH2
 
         $this->bitmap |= self::MASK_CONSTRUCTOR;
 
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ? $this->timeout : false;
 
         $this->last_packet = microtime(true);
 
@@ -1354,8 +1366,8 @@ class SSH2
             $start = microtime(true);
             // with stream_select a timeout of 0 means that no timeout takes place;
             // with fsockopen a timeout of 0 means that you instantly timeout
-            // to resolve this incompatibility a timeout of 100,000 will be used for fsockopen if timeout is 0
-            $this->fsock = @fsockopen($this->host, $this->port, $errno, $errstr, $this->curTimeout == 0 ? 100000 : $this->curTimeout);
+            // to resolve this incompatibility a timeout of 3,600 (an hour) will be used for fsockopen if timeout is 0
+            $this->fsock = @fsockopen($this->host, $this->port, $errno, $errstr, $this->curTimeout === false ? 3600 : $this->curTimeout);
             if (!$this->fsock) {
                 $host = $this->host . ':' . $this->port;
                 user_error(rtrim("Cannot connect to $host. Error $errno. $errstr"));
@@ -1363,9 +1375,9 @@ class SSH2
             }
             $elapsed = microtime(true) - $start;
 
-            if ($this->curTimeout) {
+            if ($this->curTimeout !== false) {
                 $this->curTimeout-= $elapsed;
-                if ($this->curTimeout < 0) {
+                if ($this->curTimeout <= 0) {
                     $this->is_timeout = true;
                     return false;
                 }
@@ -1389,8 +1401,8 @@ class SSH2
         while (!feof($this->fsock) && !preg_match('#(.*)^(SSH-(\d\.\d+).*)#ms', $data, $matches)) {
             $line = '';
             while (true) {
-                if ($this->curTimeout) {
-                    if ($this->curTimeout < 0) {
+                if ($this->curTimeout !== false) {
+                    if ($this->curTimeout <= 0) {
                         $this->is_timeout = true;
                         return false;
                     }
@@ -1528,6 +1540,7 @@ class SSH2
      */
     function _key_exchange($kexinit_payload_server = false)
     {
+        $this->kex_count++;
         $this->bytesTransferredSinceLastKEX = 0;
 
         $preferred = $this->preferred;
@@ -1958,11 +1971,17 @@ class SSH2
             return false;
         }
         $temp = unpack('Nlength', $this->_string_shift($response, 4));
-        $this->server_public_host_key = $server_public_host_key = $this->_string_shift($response, $temp['length']);
+        $server_public_host_key = $this->_string_shift($response, $temp['length']);
 
         if (strlen($server_public_host_key) < 4) {
             return false;
         }
+        if (isset($this->server_public_host_key) && $this->server_public_host_key != $server_public_host_key) {
+            $this->_disconnect(NET_SSH2_DISCONNECT_BY_APPLICATION);
+            return false;
+        }
+        $this->server_public_host_key = $server_public_host_key;
+
         $temp = unpack('Nlength', $this->_string_shift($server_public_host_key, 4));
         $public_key_format = $this->_string_shift($server_public_host_key, $temp['length']);
 
@@ -2026,6 +2045,13 @@ class SSH2
         );
 
         $this->exchange_hash = $kexHash->hash($this->exchange_hash);
+
+        if ($this->signature_validated) {
+            $this->signature_validated = false;
+            if ($this->getServerPublicHostKey() === false) {
+                return false;
+            }
+        }
 
         if ($this->session_id === false) {
             $this->session_id = $this->exchange_hash;
@@ -3041,7 +3067,8 @@ class SSH2
      */
     function setTimeout($timeout)
     {
-        $this->timeout = $this->curTimeout = $timeout;
+        $this->timeout = $timeout;
+        $this->curTimeout = $this->timeout ? $this->timeout : false;
     }
 
     /**
@@ -3080,7 +3107,7 @@ class SSH2
      */
     function exec($command, $callback = null)
     {
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ? $this->timeout : false;
         $this->is_timeout = false;
         $this->stdErrorLog = '';
 
@@ -3355,7 +3382,7 @@ class SSH2
      */
     function read($expect = '', $mode = self::READ_SIMPLE)
     {
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ? $this->timeout : false;
         $this->is_timeout = false;
 
         if (!$this->isAuthenticated()) {
@@ -3625,7 +3652,12 @@ class SSH2
     function _reconnect()
     {
         $this->_reset_connection(NET_SSH2_DISCONNECT_CONNECTION_LOST);
+        $old_server_public_host_key = $this->server_public_host_key;
         if (!$this->_connect()) {
+            return false;
+        }
+        if ($old_server_public_host_key != $this->server_public_host_key) {
+            $this->_disconnect(NET_SSH2_DISCONNECT_BY_APPLICATION);
             return false;
         }
         foreach ($this->auth as $auth) {
@@ -3670,7 +3702,7 @@ class SSH2
             $read = array($this->fsock);
             $write = $except = null;
 
-            if (!$this->curTimeout) {
+            if ($this->curTimeout === false) {
                 if ($this->keepAlive <= 0) {
                     @stream_select($read, $write, $except, null);
                 } else {
@@ -3680,7 +3712,7 @@ class SSH2
                     }
                 }
             } else {
-                if ($this->curTimeout < 0) {
+                if ($this->curTimeout <= 0) {
                     $this->is_timeout = true;
                     return true;
                 }
@@ -3978,6 +4010,7 @@ class SSH2
                     }
                     break;
                 case NET_SSH2_MSG_GLOBAL_REQUEST: // see http://tools.ietf.org/html/rfc4254#section-4
+                    $this->_string_shift($payload, 1);
                     if (strlen($payload) < 4) {
                         return false;
                     }
@@ -5721,5 +5754,10 @@ class SSH2
         }
 
         return $result === "\0";
+    }
+
+    function getKEXCount()
+    {
+        return $this->kex_count;
     }
 }
