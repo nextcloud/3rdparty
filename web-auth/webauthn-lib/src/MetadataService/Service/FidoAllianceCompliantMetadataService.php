@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace Webauthn\MetadataService\Service;
 
+use function array_key_exists;
+use InvalidArgumentException;
+use function is_array;
+use function is_string;
 use Jose\Component\Core\AlgorithmManager;
 use Jose\Component\KeyManagement\JWKFactory;
 use Jose\Component\Signature\Algorithm\ES256;
 use Jose\Component\Signature\Algorithm\RS256;
 use Jose\Component\Signature\JWSVerifier;
 use Jose\Component\Signature\Serializer\CompactSerializer;
+use LogicException;
 use Psr\EventDispatcher\EventDispatcherInterface;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestFactoryInterface;
+use SpomkyLabs\Pki\CryptoEncoding\PEM;
+use SpomkyLabs\Pki\X509\Certificate\Certificate;
+use function sprintf;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Throwable;
@@ -24,13 +31,8 @@ use Webauthn\Event\NullEventDispatcher;
 use Webauthn\Exception\MetadataStatementLoadingException;
 use Webauthn\Exception\MissingMetadataStatementException;
 use Webauthn\MetadataService\CertificateChain\CertificateChainValidator;
-use Webauthn\MetadataService\CertificateChain\CertificateToolbox;
 use Webauthn\MetadataService\Statement\MetadataStatement;
 use Webauthn\MetadataService\Statement\StatusReport;
-use function array_key_exists;
-use function is_array;
-use function sprintf;
-use const JSON_THROW_ON_ERROR;
 
 final class FidoAllianceCompliantMetadataService implements MetadataService, CanDispatchEvents
 {
@@ -42,33 +44,47 @@ final class FidoAllianceCompliantMetadataService implements MetadataService, Can
     private array $statements = [];
 
     /**
-     * @var array<string, array<int, StatusReport>>
+     * @var array<string, StatusReport[]>
      */
     private array $statusReports = [];
 
     private EventDispatcherInterface $dispatcher;
 
-    private readonly ?SerializerInterface $serializer;
+    private readonly SerializerInterface $serializer;
+
+    private readonly CertificateChainValidator $certificateChainValidator;
+
+    private readonly string $rootCertificateUri;
 
     /**
+     * The BLOB is trusted only once its signing certificate chain validates against the root certificate, as the
+     * metadata BLOB processing rules of the FIDO Metadata Service specification require. The certificate chain
+     * validator and the root certificate URI are therefore required: their null defaults only keep the signature
+     * unchanged until 6.0.
+     *
      * @param array<string, mixed> $additionalHeaderParameters
      */
     public function __construct(
-        private readonly ?RequestFactoryInterface $requestFactory,
-        private readonly ClientInterface|HttpClientInterface $httpClient,
+        private readonly HttpClientInterface $httpClient,
         private readonly string $uri,
         private readonly array $additionalHeaderParameters = [],
-        private readonly ?CertificateChainValidator $certificateChainValidator = null,
-        private readonly ?string $rootCertificateUri = null,
+        ?CertificateChainValidator $certificateChainValidator = null,
+        ?string $rootCertificateUri = null,
         ?SerializerInterface $serializer = null,
     ) {
-        if ($requestFactory !== null && ! $httpClient instanceof HttpClientInterface) {
-            trigger_deprecation(
-                'web-auth/metadata-service',
-                '4.7.0',
-                'The parameter "$requestFactory" will be removed in 5.0.0. Please set it to null and set an Symfony\Contracts\HttpClient\HttpClientInterface as "$httpClient" argument.'
+        if (! class_exists(CompactSerializer::class)) {
+            throw new LogicException(
+                'The "web-token/jwt-library" package is required to use this service. Please run "composer require web-token/jwt-library".'
             );
         }
+        $certificateChainValidator !== null || throw new InvalidArgumentException(
+            'A certificate chain validator is required to verify the metadata BLOB against its root certificate.'
+        );
+        $rootCertificateUri !== null || throw new InvalidArgumentException(
+            'The root certificate URI is required to verify the metadata BLOB. For the FIDO Alliance Metadata Service, it is "https://secure.globalsign.com/cacert/rootr46.crt".'
+        );
+        $this->certificateChainValidator = $certificateChainValidator;
+        $this->rootCertificateUri = $rootCertificateUri;
         $this->serializer = $serializer ?? (new WebauthnSerializerFactory(
             AttestationStatementSupportManager::create()
         ))->create();
@@ -84,8 +100,7 @@ final class FidoAllianceCompliantMetadataService implements MetadataService, Can
      * @param array<string, mixed> $additionalHeaderParameters
      */
     public static function create(
-        ?RequestFactoryInterface $requestFactory,
-        ClientInterface|HttpClientInterface $httpClient,
+        HttpClientInterface $httpClient,
         string $uri,
         array $additionalHeaderParameters = [],
         ?CertificateChainValidator $certificateChainValidator = null,
@@ -93,7 +108,6 @@ final class FidoAllianceCompliantMetadataService implements MetadataService, Can
         ?SerializerInterface $serializer = null,
     ): self {
         return new self(
-            $requestFactory,
             $httpClient,
             $uri,
             $additionalHeaderParameters,
@@ -147,27 +161,11 @@ final class FidoAllianceCompliantMetadataService implements MetadataService, Can
         }
 
         $content = $this->fetch($this->uri, $this->additionalHeaderParameters);
-        $jwtCertificates = [];
         try {
-            $payload = $this->getJwsPayload($content, $jwtCertificates);
-            $this->validateCertificates(...$jwtCertificates);
-            if ($this->serializer !== null) {
-                $blob = $this->serializer->deserialize($payload, MetadataBLOBPayload::class, 'json');
-                foreach ($blob->entries as $entry) {
-                    $mds = $entry->metadataStatement;
-                    if ($mds !== null && $entry->aaguid !== null) {
-                        $this->statements[$entry->aaguid] = $mds;
-                        $this->statusReports[$entry->aaguid] = $entry->statusReports;
-                    }
-                }
-                $this->loaded = true;
-                return;
-            }
-            $data = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
-
-            foreach ($data['entries'] as $datum) {
-                $entry = MetadataBLOBPayloadEntry::createFromArray($datum);
-
+            $payload = $this->getJwsPayload($content);
+            /** @var MetadataBLOBPayload $blob */
+            $blob = $this->serializer->deserialize($payload, MetadataBLOBPayload::class, JsonEncoder::FORMAT);
+            foreach ($blob->entries as $entry) {
                 $mds = $entry->metadataStatement;
                 if ($mds !== null && $entry->aaguid !== null) {
                     $this->statements[$entry->aaguid] = $mds;
@@ -176,102 +174,15 @@ final class FidoAllianceCompliantMetadataService implements MetadataService, Can
             }
         } catch (Throwable) {
             // Nothing to do
+        } finally {
+            $this->loaded = true;
         }
-
-        $this->loaded = true;
     }
 
     /**
      * @param array<string, mixed> $headerParameters
      */
     private function fetch(string $uri, array $headerParameters): string
-    {
-        if ($this->httpClient instanceof HttpClientInterface) {
-            $content = $this->sendSymfonyRequest($uri, $headerParameters);
-        } else {
-            $content = $this->sendPsrRequest($uri, $headerParameters);
-        }
-        $content !== '' || throw MetadataStatementLoadingException::create(
-            'Unable to contact the server. The response has no content'
-        );
-
-        return $content;
-    }
-
-    /**
-     * @param string[] $rootCertificates
-     */
-    private function getJwsPayload(string $token, array &$rootCertificates): string
-    {
-        $jws = (new CompactSerializer())->unserialize($token);
-        $jws->countSignatures() === 1 || throw MetadataStatementLoadingException::create(
-            'Invalid response from the metadata service. Only one signature shall be present.'
-        );
-        $signature = $jws->getSignature(0);
-        $payload = $jws->getPayload();
-        $payload !== '' || throw MetadataStatementLoadingException::create(
-            'Invalid response from the metadata service. The token payload is empty.'
-        );
-        $header = $signature->getProtectedHeader();
-        array_key_exists('alg', $header) || throw MetadataStatementLoadingException::create(
-            'The "alg" parameter is missing.'
-        );
-        array_key_exists('x5c', $header) || throw MetadataStatementLoadingException::create(
-            'The "x5c" parameter is missing.'
-        );
-        is_array($header['x5c']) || throw MetadataStatementLoadingException::create(
-            'The "x5c" parameter should be an array.'
-        );
-        $key = JWKFactory::createFromX5C($header['x5c']);
-        $rootCertificates = $header['x5c'];
-
-        $verifier = new JWSVerifier(new AlgorithmManager([new ES256(), new RS256()]));
-        $isValid = $verifier->verifyWithKey($jws, $key, 0);
-        $isValid || throw MetadataStatementLoadingException::create(
-            'Invalid response from the metadata service. The token signature is invalid.'
-        );
-        $payload = $jws->getPayload();
-        $payload !== null || throw MetadataStatementLoadingException::create(
-            'Invalid response from the metadata service. The payload is missing.'
-        );
-
-        return $payload;
-    }
-
-    private function validateCertificates(string ...$untrustedCertificates): void
-    {
-        if ($this->certificateChainValidator === null || $this->rootCertificateUri === null) {
-            return;
-        }
-        $untrustedCertificates = CertificateToolbox::fixPEMStructures($untrustedCertificates);
-        $rootCertificate = CertificateToolbox::convertDERToPEM($this->fetch($this->rootCertificateUri, []));
-        $this->certificateChainValidator->check($untrustedCertificates, [$rootCertificate]);
-    }
-
-    /**
-     * @param array<string, string> $headerParameters
-     */
-    private function sendPsrRequest(string $uri, array $headerParameters): string
-    {
-        $request = $this->requestFactory->createRequest('GET', $uri);
-        foreach ($headerParameters as $k => $v) {
-            $request = $request->withHeader($k, $v);
-        }
-        $response = $this->httpClient->sendRequest($request);
-        $response->getStatusCode() === 200 || throw MetadataStatementLoadingException::create(sprintf(
-            'Unable to contact the server. Response code is %d',
-            $response->getStatusCode()
-        ));
-        $response->getBody()
-            ->rewind();
-        return $response->getBody()
-            ->getContents();
-    }
-
-    /**
-     * @param array<string, string> $headerParameters
-     */
-    private function sendSymfonyRequest(string $uri, array $headerParameters): string
     {
         $response = $this->httpClient->request('GET', $uri, [
             'headers' => $headerParameters,
@@ -281,6 +192,96 @@ final class FidoAllianceCompliantMetadataService implements MetadataService, Can
             $response->getStatusCode()
         ));
 
-        return $response->getContent();
+        $content = $response->getContent();
+        $content !== '' || throw MetadataStatementLoadingException::create(
+            'Unable to contact the server. The response has no content'
+        );
+
+        return $content;
+    }
+
+    /**
+     * The certificates of the "x5c" header are decoded once, from the strict base64 encoding of their DER that RFC
+     * 7515 (section 4.1.6) requires. The chain validator receives PEM built from those bytes, and the signature is
+     * verified with the public key that pki-framework reads from the same bytes of the first certificate. An entry
+     * that holds anything else, such as PEM text with several blocks, is refused, so it cannot show one certificate
+     * to the chain validation and another one to the signature verification.
+     */
+    private function getJwsPayload(string $token): string
+    {
+        $jws = (new CompactSerializer())->unserialize($token);
+        $jws->countSignatures() === 1 || throw MetadataStatementLoadingException::create(
+            'Invalid response from the metadata service. Only one signature shall be present.'
+        );
+        $payload = $jws->getPayload();
+        ($payload !== null && $payload !== '') || throw MetadataStatementLoadingException::create(
+            'Invalid response from the metadata service. The token payload is empty.'
+        );
+        $header = $jws->getSignature(0)
+            ->getProtectedHeader();
+        array_key_exists('alg', $header) || throw MetadataStatementLoadingException::create(
+            'The "alg" parameter is missing.'
+        );
+        array_key_exists('x5c', $header) || throw MetadataStatementLoadingException::create(
+            'The "x5c" parameter is missing.'
+        );
+        (is_array($header['x5c']) && $header['x5c'] !== [] && array_is_list(
+            $header['x5c']
+        )) || throw MetadataStatementLoadingException::create('The "x5c" parameter should be a non-empty list.');
+        $certificates = array_map(self::decodeCertificate(...), $header['x5c']);
+
+        $this->certificateChainValidator->check(
+            array_map(
+                static fn (string $certificate): string => PEM::create(PEM::TYPE_CERTIFICATE, $certificate)->string(),
+                $certificates
+            ),
+            [$this->getRootCertificate()]
+        );
+
+        $key = JWKFactory::createFromKey(
+            Certificate::fromDER($certificates[0])->tbsCertificate()->subjectPublicKeyInfo()->toPEM()->string()
+        );
+        $verifier = new JWSVerifier(new AlgorithmManager([new ES256(), new RS256()]));
+        $verifier->verifyWithKey($jws, $key, 0) || throw MetadataStatementLoadingException::create(
+            'Invalid response from the metadata service. The token signature is invalid.'
+        );
+
+        return $payload;
+    }
+
+    /**
+     * Returns the DER of a certificate of the "x5c" header, which must be its base64 encoding and nothing else.
+     */
+    private static function decodeCertificate(mixed $encodedCertificate): string
+    {
+        is_string($encodedCertificate) || throw MetadataStatementLoadingException::create(
+            'Invalid response from the metadata service. The "x5c" parameter shall only contain strings.'
+        );
+        $certificate = base64_decode($encodedCertificate, true);
+        ($certificate !== false && $certificate !== '' && base64_encode(
+            $certificate
+        ) === $encodedCertificate) || throw MetadataStatementLoadingException::create(
+            'Invalid response from the metadata service. Each "x5c" entry shall be a base64-encoded DER certificate.'
+        );
+
+        return $certificate;
+    }
+
+    /**
+     * The root certificate is served either as DER, as GlobalSign does for the FIDO Alliance Metadata Service, or as
+     * a PEM block, possibly preceded by text. Its DER is extracted and handed over in a PEM block built from it.
+     */
+    private function getRootCertificate(): string
+    {
+        $rootCertificate = $this->fetch($this->rootCertificateUri, []);
+        if (str_contains($rootCertificate, '-----BEGIN ')) {
+            $pem = PEM::fromString($rootCertificate);
+            $pem->type() === PEM::TYPE_CERTIFICATE || throw MetadataStatementLoadingException::create(
+                'The root certificate of the metadata service is not a certificate.'
+            );
+            $rootCertificate = $pem->data();
+        }
+
+        return PEM::create(PEM::TYPE_CERTIFICATE, $rootCertificate)->string();
     }
 }

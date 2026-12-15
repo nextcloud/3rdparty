@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\X509\Certificate\Extension\CertificatePolicy;
 
 use ArrayIterator;
+use function count;
 use Countable;
 use IteratorAggregate;
 use LogicException;
+use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\ObjectIdentifier;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
-use function count;
+use function sprintf;
 
 /**
  * Implements *PolicyInformation* ASN.1 type used by 'Certificate Policies' certificate extension.
@@ -25,7 +27,7 @@ final class PolicyInformation implements Countable, IteratorAggregate
      *
      * @var string
      */
-    final public const OID_ANY_POLICY = '2.5.29.32.0';
+    public const OID_ANY_POLICY = '2.5.29.32.0';
 
     /**
      * Policy qualifiers.
@@ -54,6 +56,10 @@ final class PolicyInformation implements Countable, IteratorAggregate
      */
     public static function fromASN1(Sequence $seq): self
     {
+        $count = count($seq);
+        if ($count < 1 || $count > 2) {
+            throw new DecodeException(sprintf('PolicyInformation must have 1 or 2 elements, got %d.', $count));
+        }
         $oid = $seq->at(0)
             ->asObjectIdentifier()
             ->oid();

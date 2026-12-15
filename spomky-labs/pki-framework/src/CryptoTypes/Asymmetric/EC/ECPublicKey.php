@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\CryptoTypes\Asymmetric\EC;
 
+use function array_key_exists;
+use function in_array;
 use InvalidArgumentException;
 use LogicException;
+use function mb_strlen;
+use function ord;
 use RuntimeException;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\BitString;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\Integer;
@@ -17,10 +21,6 @@ use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\AlgorithmIdentifierTy
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKey;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKeyInfo;
 use UnexpectedValueException;
-use function array_key_exists;
-use function in_array;
-use function mb_strlen;
-use function ord;
 
 /**
  * Implements elliptic curve public key type as specified by RFC 5480.
@@ -35,7 +35,6 @@ final class ECPublicKey extends PublicKey
     private readonly string $ecPoint;
 
     /**
-     * @param string $ecPoint ECPoint
      * @param null|string $namedCurve Named curve OID
      */
     private function __construct(
@@ -97,8 +96,13 @@ final class ECPublicKey extends PublicKey
             || ! ($algo instanceof ECPublicKeyAlgorithmIdentifier)) {
             throw new UnexpectedValueException('Not an elliptic curve key.');
         }
-        // ECPoint is directly mapped into public key data
-        return self::create($pki->publicKeyData()->string(), $algo->namedCurve());
+        // ECPoint is directly mapped into public key data. Read from an encoding, a point the constructor refuses
+        // is malformed key data rather than a bad argument.
+        try {
+            return self::create($pki->publicKeyData()->string(), $algo->namedCurve());
+        } catch (InvalidArgumentException $e) {
+            throw new UnexpectedValueException($e->getMessage(), 0, $e);
+        }
     }
 
     /**
@@ -116,7 +120,7 @@ final class ECPublicKey extends PublicKey
      */
     public function curvePoint(): array
     {
-        return array_map(static fn ($str) => ECConversion::octetsToNumber($str), $this->curvePointOctets());
+        return array_map(ECConversion::octetsToNumber(...), $this->curvePointOctets());
     }
 
     /**

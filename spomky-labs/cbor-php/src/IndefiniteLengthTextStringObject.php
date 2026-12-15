@@ -33,9 +33,14 @@ final class IndefiniteLengthTextStringObject extends AbstractCBORObject implemen
         return $result . "\xFF";
     }
 
-    public static function create(): self
+    public static function create(string ...$chunks): self
     {
-        return new self();
+        $object = new self();
+        foreach ($chunks as $chunk) {
+            $object->append($chunk);
+        }
+
+        return $object;
     }
 
     public function add(TextStringObject $chunk): self
@@ -50,6 +55,16 @@ final class IndefiniteLengthTextStringObject extends AbstractCBORObject implemen
         $this->add(TextStringObject::create($chunk));
 
         return $this;
+    }
+
+    /**
+     * The chunks as they were carried, which the diagnostic notation writes as (_ ..., ...).
+     *
+     * @return TextStringObject[]
+     */
+    public function getChunks(): array
+    {
+        return $this->data;
     }
 
     public function getValue(): string
