@@ -3,9 +3,7 @@
 name: Update PRs titles
 
 on:
-  # pull_request_target is not suppressed by "[skip ci]" in the head commit, pull_request is
-  # Safe as nothing from the PR is checked out or executed
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
+  pull_request:
     types: [opened, edited]
     branches:
       - master
@@ -17,7 +15,7 @@ concurrency:
 
 jobs:
   update-pr-title:
-    runs-on: ubuntu-latest-low
+    runs-on: ${{ fromJSON(vars.RUNS_ON_UBUNTU_LATEST_LOW || '"ubuntu-latest-low"') }}
     permissions:
       pull-requests: write
       contents: read
