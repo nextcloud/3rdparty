@@ -1031,16 +1031,16 @@
         },
         {
             "name": "gapple/structured-fields",
-            "version": "v2.3.3",
+            "version": "v2.3.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/gapple/structured-fields.git",
-                "reference": "4c6936249482d100cc56732aed8c163a76c10dd3"
+                "reference": "cc0199baa6b8129dce20012527a89b9618592a78"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/gapple/structured-fields/zipball/4c6936249482d100cc56732aed8c163a76c10dd3",
-                "reference": "4c6936249482d100cc56732aed8c163a76c10dd3",
+                "url": "https://api.github.com/repos/gapple/structured-fields/zipball/cc0199baa6b8129dce20012527a89b9618592a78",
+                "reference": "cc0199baa6b8129dce20012527a89b9618592a78",
                 "shasum": ""
             },
             "require": {
@@ -1050,7 +1050,7 @@
                 "httpwg/structured-field-tests": "*@dev",
                 "paragonie/constant_time_encoding": "^3.0.0",
                 "phpcompatibility/php-compatibility": "^10@dev",
-                "phpmd/phpmd": "^2.15",
+                "phpmd/phpmd": "^3.0.0",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpunit/phpunit": "^10.5",
@@ -1065,8 +1065,7 @@
             },
             "autoload": {
                 "psr-4": {
-                    "gapple\\StructuredFields\\": "src/",
-                    "gapple\\Tests\\StructuredFields\\": "tests/"
+                    "gapple\\StructuredFields\\": "src/"
                 }
             },
             "notification-url": "https://packagist.org/downloads/",
@@ -1099,7 +1098,7 @@
                     "type": "ko_fi"
                 }
             ],
-            "time": "2026-06-12T23:47:46+00:00"
+            "time": "2026-12-05T02:35:00+00:00"
         },
         {
             "name": "giggsey/libphonenumber-for-php-lite",
