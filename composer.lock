@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a4a6bb09b12a8dfa75a1f31f1d602c32",
+    "content-hash": "416abcfb4ba2d68defa8f4bd2e9eea7d",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -457,16 +457,16 @@
         },
         {
             "name": "deepdiver1975/tarstreamer",
-            "version": "v2.1.0",
+            "version": "v2.1.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/owncloud/TarStreamer.git",
-                "reference": "163052d7a076fd3dd54d4f50e1ff2705b72604db"
+                "reference": "a0aabcf3538d188275a4b00221bede68ff7c5c0b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/owncloud/TarStreamer/zipball/163052d7a076fd3dd54d4f50e1ff2705b72604db",
-                "reference": "163052d7a076fd3dd54d4f50e1ff2705b72604db",
+                "url": "https://api.github.com/repos/owncloud/TarStreamer/zipball/a0aabcf3538d188275a4b00221bede68ff7c5c0b",
+                "reference": "a0aabcf3538d188275a4b00221bede68ff7c5c0b",
                 "shasum": ""
             },
             "require": {
@@ -475,7 +475,7 @@
             "require-dev": {
                 "bamarni/composer-bin-plugin": "^1.5",
                 "pear/archive_tar": "~1.4",
-                "pear/pear-core-minimal": "v1.10.13",
+                "pear/pear-core-minimal": "v1.10.16",
                 "phpunit/phpunit": "^7.5|^8.5|^9.6"
             },
             "type": "library",
@@ -503,9 +503,9 @@
             ],
             "support": {
                 "issues": "https://github.com/owncloud/TarStreamer/issues",
-                "source": "https://github.com/owncloud/TarStreamer/tree/v2.1.0"
+                "source": "https://github.com/owncloud/TarStreamer/tree/v2.1.1"
             },
-            "time": "2023-06-16T08:01:55+00:00"
+            "time": "2026-11-03T11:15:13+00:00"
         },
         {
             "name": "doctrine/dbal",
@@ -3755,8 +3755,7 @@
                 "issues": "https://github.com/sabre-io/dav/issues",
                 "source": "https://github.com/fruux/sabre-dav"
             },
-            "time": "2026-07-07T08:39:09+00:00",
-            "published-time": "2026-07-07T08:43:09+00:00"
+            "time": "2026-07-07T08:39:09+00:00"
         },
         {
             "name": "sabre/event",
@@ -3822,8 +3821,7 @@
                 "issues": "https://github.com/sabre-io/event/issues",
                 "source": "https://github.com/fruux/sabre-event"
             },
-            "time": "2026-07-07T09:13:04+00:00",
-            "published-time": "2026-07-09T06:33:11+00:00"
+            "time": "2026-07-07T09:13:04+00:00"
         },
         {
             "name": "sabre/http",
@@ -3886,8 +3884,7 @@
                 "issues": "https://github.com/sabre-io/http/issues",
                 "source": "https://github.com/fruux/sabre-http"
             },
-            "time": "2025-09-09T10:21:47+00:00",
-            "published-time": "2025-09-09T10:24:11+00:00"
+            "time": "2025-09-09T10:21:47+00:00"
         },
         {
             "name": "sabre/uri",
@@ -4051,8 +4048,7 @@
                 "issues": "https://github.com/sabre-io/vobject/issues",
                 "source": "https://github.com/fruux/sabre-vobject"
             },
-            "time": "2026-07-07T03:20:17+00:00",
-            "published-time": "2026-07-07T05:44:54+00:00"
+            "time": "2026-07-07T03:20:17+00:00"
         },
         {
             "name": "sabre/xml",
@@ -6560,5 +6556,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
