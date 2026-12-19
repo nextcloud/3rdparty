@@ -7,7 +7,9 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\ASN1\Type;
 
 use ArrayIterator;
+use function count;
 use Countable;
+use function in_array;
 use IteratorAggregate;
 use LogicException;
 use OutOfBoundsException;
@@ -16,7 +18,7 @@ use SpomkyLabs\Pki\ASN1\Component\Length;
 use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
 use SpomkyLabs\Pki\ASN1\Feature\ElementBase;
-use function count;
+use function sprintf;
 
 /**
  * Base class for the constructed types.
@@ -94,7 +96,7 @@ abstract class Structure extends Element implements Countable, IteratorAggregate
             // skip identifier
             Identifier::fromDER($data, $offset);
             // decode element length
-            $length = Length::expectFromDER($data, $offset)->intLength();
+            $length = Length::expectFromDER($data, $offset)->expectIntLength();
             // extract der encoding of the element
             $parts[] = mb_substr($data, $idx, $offset - $idx + $length, '8bit');
             // update offset over content
@@ -181,12 +183,7 @@ abstract class Structure extends Element implements Countable, IteratorAggregate
      */
     public function elements(): array
     {
-        if (! isset($this->unspecifiedTypes)) {
-            $this->unspecifiedTypes = array_map(
-                static fn (Element $el) => UnspecifiedType::create($el),
-                $this->elements
-            );
-        }
+        $this->unspecifiedTypes ??= array_map(UnspecifiedType::create(...), $this->elements);
         return $this->unspecifiedTypes;
     }
 
@@ -233,12 +230,69 @@ abstract class Structure extends Element implements Countable, IteratorAggregate
         if (! isset($this->taggedMap)) {
             $this->taggedMap = [];
             foreach ($this->elements as $element) {
-                if ($element->isTagged()) {
+                // an APPLICATION or PRIVATE element is another field altogether, even with the same tag number
+                if (self::isContextSpecific($element)) {
                     $this->taggedMap[$element->tag()] = $element;
                 }
             }
         }
         return isset($this->taggedMap[$tag]);
+    }
+
+    /**
+     * Assert that no two elements of the structure carry the same context specific tag.
+     *
+     * hasTagged() and getTagged() build a lookup keyed by tag number, so the last element with a given tag wins and
+     * the earlier ones are never seen. That is harmless for a SEQUENCE OF, where repeated tags are the point, and
+     * wrong for a template whose tagged fields are OPTIONAL and distinct: a second copy of a field silently replaces
+     * the first. Templates of the second kind call this before reading their fields.
+     *
+     * @param string $what Name of the type, used in the error message
+     *
+     * @throws DecodeException If a context specific tag occurs more than once.
+     */
+    public function assertUniqueTaggedElements(string $what): void
+    {
+        $seen = [];
+        foreach ($this->elements as $element) {
+            if (! self::isContextSpecific($element)) {
+                continue;
+            }
+            $tag = $element->tag();
+            if (isset($seen[$tag])) {
+                throw new DecodeException(sprintf('%s has more than one [%d] element.', $what, $tag));
+            }
+            $seen[$tag] = true;
+        }
+    }
+
+    /**
+     * Assert that every element from the given index on is a context specific field of the template: one of the
+     * given tags, each at most once, in ascending order.
+     *
+     * Templates whose trailing fields are all OPTIONAL and tagged read them with hasTagged() and getTagged(), which
+     * find a field wherever it sits and keep its last copy, so nothing looks at an element the template does not
+     * define, a field given twice, or fields out of order. The encoding then means something else to a decoder that
+     * follows the template, which refuses it. Such templates call this before reading their fields.
+     *
+     * @param string $what Name of the type, used in the error message
+     * @param int $offset Index of the first tagged field
+     * @param int ...$tags Tags of the fields the template defines from that index on
+     *
+     * @throws DecodeException If any other element is present.
+     */
+    public function assertTaggedFields(string $what, int $offset, int ...$tags): void
+    {
+        $previous = -1;
+        $count = count($this->elements);
+        for ($idx = $offset; $idx < $count; ++$idx) {
+            $element = $this->elements[$idx];
+            $tag = self::isContextSpecific($element) ? $element->tag() : -1;
+            if ($tag <= $previous || ! in_array($tag, $tags, true)) {
+                throw new DecodeException(sprintf('%s has an unexpected element at index %d.', $what, $idx));
+            }
+            $previous = $tag;
+        }
     }
 
     /**
@@ -250,6 +304,15 @@ abstract class Structure extends Element implements Countable, IteratorAggregate
             throw new LogicException("No tagged element for tag {$tag}.");
         }
         return $this->taggedMap[$tag];
+    }
+
+    /**
+     * Whether the element is tagged in the context specific class, the only class X.509 templates use for their
+     * tagged fields.
+     */
+    private static function isContextSpecific(Element $element): bool
+    {
+        return $element->isTagged() && $element->typeClass() === Identifier::CLASS_CONTEXT_SPECIFIC;
     }
 
     /**

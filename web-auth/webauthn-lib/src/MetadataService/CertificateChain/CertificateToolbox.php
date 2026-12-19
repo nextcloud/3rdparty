@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace Webauthn\MetadataService\CertificateChain;
 
-use ParagonIE\ConstantTime\Base64;
-use function preg_replace;
 use const PHP_EOL;
 
-class CertificateToolbox
+final readonly class CertificateToolbox
 {
     private const PEM_HEADER = '-----BEGIN ';
 
@@ -36,26 +34,14 @@ class CertificateToolbox
     }
 
     /**
-     * @deprecated since 4.7.0 and will be removed in 5.0.0. No replacement as not used internally.
-     * @infection-ignore-all
+     * Encodes DER data, such as an entry of the "x5c" member of an attestation statement, as a single PEM block.
+     *
+     * The input is always treated as DER, even when it already looks like PEM text. Returning such text as is would let
+     * the client that sent it choose what the PEM parser and the OpenSSL functions read: several PEM blocks that the two
+     * readers resolve to different certificates, or a "file://" path that OpenSSL opens.
      */
-    public static function convertPEMToDER(string $data): string
-    {
-        if (! str_contains($data, self::PEM_HEADER)) {
-            return $data;
-        }
-        $data = preg_replace('/\-{5}.*\-{5}[\r\n]*/', '', $data);
-        $data = preg_replace("/[\r\n]*/", '', (string) $data);
-
-        return Base64::decode(trim((string) $data), true);
-    }
-
     public static function convertDERToPEM(string $data, string $type = 'CERTIFICATE'): string
     {
-        if (str_contains($data, self::PEM_HEADER)) {
-            return $data;
-        }
-
         return self::fixPEMStructure(base64_encode($data), $type);
     }
 
@@ -64,7 +50,7 @@ class CertificateToolbox
      *
      * @return string[]
      */
-    public static function convertAllDERToPEM(iterable $data, string $type = 'CERTIFICATE'): array
+    public static function convertAllDERToPEM(array $data, string $type = 'CERTIFICATE'): array
     {
         return array_map(static fn ($d): string => self::convertDERToPEM($d, $type), $data);
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\X501\ASN1\AttributeValue\Feature;
 
+use function array_key_exists;
 use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\BMPString;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\PrintableString;
@@ -16,8 +17,8 @@ use SpomkyLabs\Pki\X501\DN\DNParser;
 use SpomkyLabs\Pki\X501\MatchingRule\CaseIgnoreMatch;
 use SpomkyLabs\Pki\X501\MatchingRule\MatchingRule;
 use SpomkyLabs\Pki\X501\StringPrep\TranscodeStep;
+use function sprintf;
 use UnexpectedValueException;
-use function array_key_exists;
 
 /**
  * Base class for attribute values having *(Unbounded)DirectoryString* as a syntax.
@@ -128,6 +129,12 @@ abstract class DirectoryString extends AttributeValue
 
     protected function _transcodedString(): string
     {
+        // the character set of a TeletexString is not settled, so its string form stays the hexadecimal form of its
+        // encoding (RFC 2253 section 2.4). Only the comparison reads it as text.
+        if ($this->_stringTag === self::TELETEX) {
+            return '#' . bin2hex(T61String::create($this->_string)->toDER());
+        }
+
         return TranscodeStep::create($this->_stringTag)
             ->apply($this->_string)
         ;

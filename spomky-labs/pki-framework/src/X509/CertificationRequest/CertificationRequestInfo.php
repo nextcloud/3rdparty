@@ -26,7 +26,7 @@ use UnexpectedValueException;
  */
 final class CertificationRequestInfo
 {
-    final public const VERSION_1 = 0;
+    public const VERSION_1 = 0;
 
     /**
      * Version.
@@ -39,7 +39,6 @@ final class CertificationRequestInfo
     private ?Attributes $attributes = null;
 
     /**
-     * @param Name $subject Subject
      * @param PublicKeyInfo $subjectPKInfo Public key info
      */
     private function __construct(
@@ -59,6 +58,9 @@ final class CertificationRequestInfo
      */
     public static function fromASN1(Sequence $seq): self
     {
+        // attributes is the only tagged field, so a second [0] is a second copy of it and hasTagged() would keep
+        // only the last
+        $seq->assertUniqueTaggedElements('CertificationRequestInfo');
         $version = $seq->at(0)
             ->asInteger()
             ->intNumber();
@@ -67,6 +69,8 @@ final class CertificationRequestInfo
         }
         $subject = Name::fromASN1($seq->at(1)->asSequence());
         $pkinfo = PublicKeyInfo::fromASN1($seq->at(2)->asSequence());
+        // attributes is the last field: anything else past subjectPKInfo would be carried along unread
+        $seq->assertTaggedFields('CertificationRequestInfo', 3, 0);
         $obj = self::create($subject, $pkinfo);
         if ($seq->hasTagged(0)) {
             $obj = $obj->withAttributes(
@@ -139,9 +143,7 @@ final class CertificationRequestInfo
     public function withExtensionRequest(Extensions $extensions): self
     {
         $obj = clone $this;
-        if (! isset($obj->attributes)) {
-            $obj->attributes = Attributes::create();
-        }
+        $obj->attributes ??= Attributes::create();
         $obj->attributes = $obj->attributes->withUnique(
             Attribute::fromAttributeValues(ExtensionRequestValue::create($extensions))
         );

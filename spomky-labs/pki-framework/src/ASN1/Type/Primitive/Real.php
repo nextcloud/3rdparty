@@ -4,9 +4,17 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\ASN1\Type\Primitive;
 
+use function assert;
 use Brick\Math\BigInteger;
+use function chr;
+use function count;
+use function in_array;
+use const INF;
 use LogicException;
+use function mb_strlen;
+use function ord;
 use RangeException;
+use function rtrim;
 use SpomkyLabs\Pki\ASN1\Component\Identifier;
 use SpomkyLabs\Pki\ASN1\Component\Length;
 use SpomkyLabs\Pki\ASN1\Element;
@@ -15,14 +23,11 @@ use SpomkyLabs\Pki\ASN1\Feature\ElementBase;
 use SpomkyLabs\Pki\ASN1\Type\PrimitiveType;
 use SpomkyLabs\Pki\ASN1\Type\UniversalClass;
 use SpomkyLabs\Pki\ASN1\Util\BigInt;
+use function sprintf;
 use Stringable;
+use function strrev;
+use function strspn;
 use UnexpectedValueException;
-use function chr;
-use function count;
-use function in_array;
-use function mb_strlen;
-use function ord;
-use const INF;
 
 /**
  * Implements *REAL* type.
@@ -37,32 +42,32 @@ final class Real extends Element implements Stringable
      *
      * @var string
      */
-    final public const NR1_REGEX = '/^\s*' .
-    '(?<s>[+\-])?' .    // sign
-    '(?<i>\d+)' .       // integer
-    '$/';
+    public const NR1_REGEX = '/^\s*' .
+        '(?<s>[+\-])?' .    // sign
+        '(?<i>\d+)' .       // integer
+        '$/';
 
     /**
      * Regex pattern to parse NR2 form number.
      *
      * @var string
      */
-    final public const NR2_REGEX = '/^\s*' .
-    '(?<s>[+\-])?' .                            // sign
-    '(?<d>(?:\d+[\.,]\d*)|(?:\d*[\.,]\d+))' .   // decimal number
-    '$/';
+    public const NR2_REGEX = '/^\s*' .
+        '(?<s>[+\-])?' .                            // sign
+        '(?<d>(?:\d+[\.,]\d*)|(?:\d*[\.,]\d+))' .   // decimal number
+        '$/';
 
     /**
      * Regex pattern to parse NR3 form number.
      *
      * @var string
      */
-    final public const NR3_REGEX = '/^\s*' .
-    '(?<ms>[+\-])?' .                           // mantissa sign
-    '(?<m>(?:\d+[\.,]\d*)|(?:\d*[\.,]\d+))' .   // mantissa
-    '[Ee](?<es>[+\-])?' .                       // exponent sign
-    '(?<e>\d+)' .                               // exponent
-    '$/';
+    public const NR3_REGEX = '/^\s*' .
+        '(?<ms>[+\-])?' .                           // mantissa sign
+        '(?<m>(?:\d+[\.,]\d*)|(?:\d*[\.,]\d+))' .   // mantissa
+        '[Ee](?<es>[+\-])?' .                       // exponent sign
+        '(?<e>\d+)' .                               // exponent
+        '$/';
 
     /**
      * Regex pattern to parse PHP exponent number format.
@@ -71,39 +76,39 @@ final class Real extends Element implements Stringable
      *
      * @var string
      */
-    final public const PHP_EXPONENT_DNUM = '/^' .
-    '(?<ms>[+\-])?' .               // sign
-    '(?<m>' .
-    '\d+' .                     // LNUM
-    '|' .
-    '(?:\d*\.\d+|\d+\.\d*)' .   // DNUM
-    ')[eE]' .
-    '(?<es>[+\-])?(?<e>\d+)' .      // exponent
-    '$/';
+    public const PHP_EXPONENT_DNUM = '/^' .
+        '(?<ms>[+\-])?' .               // sign
+        '(?<m>' .
+        '\d+' .                     // LNUM
+        '|' .
+        '(?:\d*\.\d+|\d+\.\d*)' .   // DNUM
+        ')[eE]' .
+        '(?<es>[+\-])?(?<e>\d+)' .      // exponent
+        '$/';
 
     /**
      * Exponent when value is positive or negative infinite.
      *
      * @var int
      */
-    final public const INF_EXPONENT = 2047;
+    public const INF_EXPONENT = 2047;
 
     /**
      * Exponent bias for IEEE 754 double precision float.
      *
      * @var int
      */
-    final public const EXP_BIAS = -1023;
+    public const EXP_BIAS = -1023;
 
     /**
-     * Signed integer mantissa.
+     * Signed integer mantissa, or null until a decoded binary value is first read.
      */
-    private readonly BigInt $_mantissa;
+    private ?BigInt $_mantissa;
 
     /**
-     * Signed integer exponent.
+     * Signed integer exponent, or null until a decoded binary value is first read.
      */
-    private readonly BigInt $_exponent;
+    private ?BigInt $_exponent;
 
     /**
      * Abstract value base.
@@ -123,6 +128,22 @@ final class Real extends Element implements Stringable
      * @internal Lazily initialized
      */
     private ?float $_float = null;
+
+    /**
+     * Content octets of a decoded binary encoding.
+     *
+     * brick/math keeps numbers in base 10, so converting the mantissa costs more than linear time in its length. A
+     * decoded value is therefore re-encoded as it was received, and only converted when it is read.
+     */
+    private ?string $_binaryContent = null;
+
+    /**
+     * Whether the value is one of the special values PLUS-INFINITY and MINUS-INFINITY.
+     *
+     * Null for a value created from a mantissa and an exponent, where INF_EXPONENT stands for infinity. A decoded or
+     * parsed value knows which it is, so that a finite value whose exponent happens to be INF_EXPONENT stays finite.
+     */
+    private ?bool $_special = null;
 
     /**
      * @param BigInteger|int|string $mantissa Integer mantissa
@@ -177,11 +198,16 @@ final class Real extends Element implements Stringable
     public static function fromString(string $number): self
     {
         [$m, $e] = self::parseString($number);
-        return self::create($m, $e, 10);
+        // a number written out in digits is finite, whatever its exponent
+        $obj = self::create($m, $e, 10);
+        $obj->_special = false;
+        return $obj;
     }
 
     /**
      * Get self with strict DER flag set or unset.
+     *
+     * A decoded value is then encoded from its mantissa and exponent rather than as it was received.
      *
      * @param bool $strict whether to encode strictly in DER
      */
@@ -189,6 +215,9 @@ final class Real extends Element implements Stringable
     {
         $obj = clone $this;
         $obj->_strictDer = $strict;
+        // the received encoding is no longer what is asked for
+        $obj->numbers();
+        $obj->_binaryContent = null;
         return $obj;
     }
 
@@ -197,7 +226,7 @@ final class Real extends Element implements Stringable
      */
     public function mantissa(): BigInt
     {
-        return $this->_mantissa;
+        return $this->numbers()[0];
     }
 
     /**
@@ -205,7 +234,7 @@ final class Real extends Element implements Stringable
      */
     public function exponent(): BigInt
     {
-        return $this->_exponent;
+        return $this->numbers()[1];
     }
 
     /**
@@ -222,8 +251,10 @@ final class Real extends Element implements Stringable
     public function floatVal(): float
     {
         if (! isset($this->_float)) {
-            $m = $this->_mantissa->toInt();
-            $e = $this->_exponent->toInt();
+            $m = $this->mantissa()
+                ->toInt();
+            $e = $this->exponent()
+                ->toInt();
             $this->_float = (float) ($m * $this->_base ** $e);
         }
         return $this->_float;
@@ -238,8 +269,10 @@ final class Real extends Element implements Stringable
         if ($this->_base === 2) {
             [$m, $e] = self::parseString(sprintf('%15E', $this->floatVal()));
         } else {
-            $m = $this->_mantissa->getValue();
-            $e = $this->_exponent->getValue();
+            $m = $this->mantissa()
+                ->getValue();
+            $e = $this->exponent()
+                ->getValue();
         }
         $zero = BigInteger::of(0);
         $ten = BigInteger::of(10);
@@ -262,13 +295,15 @@ final class Real extends Element implements Stringable
 
     protected function encodedAsDER(): string
     {
-        $infExponent = BigInteger::of(self::INF_EXPONENT);
-        if ($this->_exponent->getValue()->isEqualTo($infExponent)) {
+        if ($this->_binaryContent !== null) {
+            return $this->_binaryContent;
+        }
+        if ($this->_special ?? $this->exponent()->getValue()->isEqualTo(self::INF_EXPONENT)) {
             return $this->encodeSpecial();
         }
         // if the real value is the value zero, there shall be no contents
         // octets in the encoding. (X.690 07-2002, section 8.5.2)
-        if ($this->_mantissa->getValue()->toBase(10) === '0') {
+        if ($this->mantissa()->getValue()->getSign() === 0) {
             return '';
         }
         if ($this->_base === 10) {
@@ -291,29 +326,24 @@ final class Real extends Element implements Stringable
         if ($sign < 0) {
             $byte |= 0x40;
         }
-        // normalization: mantissa must be 0 or odd
-        if ($base === 2) {
-            // while last bit is zero
-            while ($m->isGreaterThan(0) && $m->and(0x01)->isEqualTo($zero)) {
-                $m = $m->shiftedRight(1);
-                $e = $e->plus(1);
-            }
-        } elseif ($base === 8) {
+        // normalization: mantissa must be 0 or odd. The trailing zero bits are counted once and shifted out in one
+        // step, as shifting one digit at a time costs a shift of the whole mantissa per bit.
+        $digitBits = match ($base) {
+            2 => 1,
+            8 => 3,
+            default => 4,
+        };
+        if ($base === 8) {
             $byte |= 0x10;
-            // while last 3 bits are zero
-            while ($m->isGreaterThan(0) && $m->and(0x07)->isEqualTo($zero)) {
-                $m = $m->shiftedRight(3);
-                $e = $e->plus(1);
-            }
-        } else { // base === 16
+        } elseif ($base === 16) {
             $byte |= 0x20;
-            // while last 4 bits are zero
-            while ($m->isGreaterThan(0) && $m->and(0x0f)->isEqualTo($zero)) {
-                $m = $m->shiftedRight(4);
-                $e = $e->plus(1);
-            }
         }
-        // scale factor
+        $digits = intdiv(self::trailingZeroBits($m), $digitBits);
+        if ($digits > 0) {
+            $m = $m->shiftedRight($digits * $digitBits);
+            $e = $e->plus($digits);
+        }
+        // scale factor, fewer than $digitBits remaining zero bits
         $scale = 0;
         while ($m->isGreaterThan(0) && $m->and(0x01)->isEqualTo($zero)) {
             $m = $m->shiftedRight(1);
@@ -323,15 +353,15 @@ final class Real extends Element implements Stringable
         // encode exponent
         $exp_bytes = (BigInt::create($e))->signedOctets();
         $exp_len = mb_strlen($exp_bytes, '8bit');
-        if ($exp_len > 0xff) {
+        if ($exp_len > 0xFF) {
             throw new RangeException('Exponent encoding is too long.');
         }
         if ($exp_len <= 3) {
             $byte |= ($exp_len - 1) & 0x03;
-            $bytes = chr($byte);
+            $bytes = chr($byte & 0xFF);
         } else {
             $byte |= 0x03;
-            $bytes = chr($byte) . chr($exp_len);
+            $bytes = chr($byte & 0xFF) . chr($exp_len & 0xFF);
         }
         $bytes .= $exp_bytes;
         // encode mantissa
@@ -353,7 +383,7 @@ final class Real extends Element implements Stringable
      */
     protected function encodeSpecial(): string
     {
-        return match ($this->_mantissa->toInt()) {
+        return match ($this->mantissa()->toInt()) {
             1 => chr(0x40),
             -1 => chr(0x41),
             default => throw new LogicException('Invalid special value.'),
@@ -363,7 +393,7 @@ final class Real extends Element implements Stringable
     protected static function decodeFromDER(Identifier $identifier, string $data, int &$offset): ElementBase
     {
         $idx = $offset;
-        $length = Length::expectFromDER($data, $idx)->intLength();
+        $length = Length::expectFromDER($data, $idx)->expectIntLength();
         // if length is zero, value is zero (spec 8.5.2)
         if ($length === 0) {
             $obj = self::create(0, 0, 10);
@@ -382,10 +412,24 @@ final class Real extends Element implements Stringable
         return $obj;
     }
 
-    /**
-     * Decode binary encoding.
-     */
     protected static function decodeBinaryEncoding(string $data): self
+    {
+        // the layout is checked now, the numbers are converted when they are read
+        self::binaryEncodingLayout($data);
+        $obj = self::create(0, 0, 2);
+        $obj->_mantissa = null;
+        $obj->_exponent = null;
+        $obj->_binaryContent = $data;
+        $obj->_special = false;
+        return $obj;
+    }
+
+    /**
+     * Check the content octets of a binary encoding and read their layout.
+     *
+     * @return array{bool, int, int, int, int} Negative sign, base, scale factor, exponent offset and exponent length
+     */
+    private static function binaryEncodingLayout(string $data): array
     {
         $byte = ord($data[0]);
         // bit 7 is set if mantissa is negative
@@ -409,19 +453,32 @@ final class Real extends Element implements Stringable
             $len = ord($data[1]);
             $idx = 2;
         }
+        if ($len === 0) {
+            throw new DecodeException('REAL exponent must have at least one octet.');
+        }
         if (mb_strlen($data, '8bit') < $idx + $len) {
             throw new DecodeException('Unexpected end of data while decoding REAL exponent.');
         }
+        if (mb_strlen($data, '8bit') <= $idx + $len) {
+            throw new DecodeException('Unexpected end of data while decoding REAL mantissa.');
+        }
+        return [$neg, $base, $scale, $idx, $len];
+    }
+
+    /**
+     * Convert the content octets of a binary encoding to a mantissa and a base 2 exponent.
+     *
+     * @return BigInteger[] Tuple of mantissa and exponent
+     */
+    private static function convertBinaryEncoding(string $data): array
+    {
+        [$neg, $base, $scale, $idx, $len] = self::binaryEncodingLayout($data);
         // decode exponent
-        $octets = mb_substr($data, $idx, $len, '8bit');
-        $exp = BigInt::fromSignedOctets($octets)->getValue();
+        $exp = BigInt::fromSignedOctets(mb_substr($data, $idx, $len, '8bit'))->getValue();
         if ($base === 8) {
             $exp = $exp->multipliedBy(3);
         } elseif ($base === 16) {
             $exp = $exp->multipliedBy(4);
-        }
-        if (mb_strlen($data, '8bit') <= $idx + $len) {
-            throw new DecodeException('Unexpected end of data while decoding REAL mantissa.');
         }
         // decode mantissa
         $octets = mb_substr($data, $idx + $len, null, '8bit');
@@ -430,15 +487,12 @@ final class Real extends Element implements Stringable
         if ($neg) {
             $n = $n->negated();
         }
-        return self::create($n, $exp, 2);
+        return [$n, $exp];
     }
 
-    /**
-     * Decode decimal encoding.
-     */
     protected static function decodeDecimalEncoding(string $data): self
     {
-        $nr = ord($data[0]) & 0x3f;
+        $nr = ord($data[0]) & 0x3F;
         if (! in_array($nr, [1, 2, 3], true)) {
             throw new DecodeException('Unsupported decimal encoding form.');
         }
@@ -472,10 +526,12 @@ final class Real extends Element implements Stringable
     protected function prepareBinaryEncoding(): array
     {
         $base = 2;
-        $m = $this->_mantissa->getValue();
+        $m = $this->mantissa()
+            ->getValue();
         $ms = $m->getSign();
         $m = BigInteger::of($m->abs());
-        $e = $this->_exponent->getValue();
+        $e = $this->exponent()
+            ->getValue();
         $es = $e->getSign();
         $e = BigInteger::of($e->abs());
         $zero = BigInteger::of(0);
@@ -499,7 +555,43 @@ final class Real extends Element implements Stringable
      */
     private static function fromInfinite(float $inf): self
     {
-        return self::create($inf === -INF ? -1 : 1, self::INF_EXPONENT, 2);
+        $obj = self::create($inf === -INF ? -1 : 1, self::INF_EXPONENT, 2);
+        $obj->_special = true;
+        return $obj;
+    }
+
+    /**
+     * Get the mantissa and the exponent, converting the content octets of a decoded binary encoding on first use.
+     *
+     * @return array{BigInt, BigInt}
+     */
+    private function numbers(): array
+    {
+        if ($this->_mantissa === null || $this->_exponent === null) {
+            [$m, $e] = self::convertBinaryEncoding((string) $this->_binaryContent);
+            $this->_mantissa = BigInt::create($m);
+            $this->_exponent = BigInt::create($e);
+        }
+        return [$this->_mantissa, $this->_exponent];
+    }
+
+    /**
+     * Count the trailing zero bits of a positive number with one conversion to octets.
+     */
+    private static function trailingZeroBits(BigInteger $num): int
+    {
+        if ($num->getSign() <= 0) {
+            return 0;
+        }
+        $reversed = strrev($num->toBytes(false));
+        $zeroOctets = strspn($reversed, "\0");
+        $last = ord($reversed[$zeroOctets]);
+        $bits = 0;
+        while (($last & 0x01) === 0) {
+            $last >>= 1;
+            ++$bits;
+        }
+        return $zeroOctets * 8 + $bits;
     }
 
     /**
@@ -511,9 +603,11 @@ final class Real extends Element implements Stringable
      */
     private static function parse754Double(string $octets): array
     {
+        assert($octets !== '');
         $n = BigInteger::fromBytes($octets, false);
         // sign bit
-        $neg = $n->testBit(63);
+        $neg = $n->shiftedRight(63)
+            ->isOdd();
         // 11 bits of biased exponent
         $exponentMask = BigInteger::fromBase('7ff0000000000000', 16);
         $exp = $n->and($exponentMask)
@@ -538,7 +632,7 @@ final class Real extends Element implements Stringable
 
         // find the last fraction bit that is set
         $last = 0;
-        while (! $man->testBit($last) && $last !== 52) {
+        while (! $man->shiftedRight($last)->isOdd() && $last !== 52) {
             $last++;
         }
 
@@ -578,12 +672,19 @@ final class Real extends Element implements Stringable
         else {
             throw new UnexpectedValueException("{$str} could not be parsed to REAL.");
         }
-        // normalize so that mantissa has no trailing zeroes
-        $zero = BigInteger::of(0);
-        $ten = BigInteger::of(10);
-        while (! $m->isEqualTo($zero) && $m->mod($ten)->isEqualTo($zero)) {
-            $m = $m->dividedBy($ten);
-            $e = $e->plus(1);
+        // Normalise so that the mantissa has no trailing zeroes. Dividing by ten once per digit costs work
+        // quadratic in the number of digits an attacker writes, so the zeroes are counted on the decimal string
+        // and removed in one step.
+        $digits = $m->toBase(10);
+        $trimmed = rtrim($digits, '0');
+        if ($trimmed === '' || $trimmed === '-') {
+            // the mantissa is zero, and zero has no trailing zeroes to remove
+            return [BigInteger::of(0), $e];
+        }
+        $removed = mb_strlen($digits, '8bit') - mb_strlen($trimmed, '8bit');
+        if ($removed !== 0) {
+            $m = BigInteger::of($trimmed);
+            $e = $e->plus($removed);
         }
         return [$m, $e];
     }
