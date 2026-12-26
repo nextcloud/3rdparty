@@ -55,7 +55,7 @@
 		"stecman/symfony-console-completion": "^0.14.0",
 		"symfony/console": "^6.4.51",
 		"symfony/event-dispatcher": "^6.4.44",
-		"symfony/http-foundation": "^6.4.51",
+		"symfony/http-foundation": "^6.4.53",
 		"symfony/mailer": "^6.4",
 		"symfony/polyfill-intl-normalizer": "^1.33.0",
 		"symfony/polyfill-php82": "^1.32.0",
@@ -63,7 +63,7 @@
 		"symfony/polyfill-php84": "^1.33.0",
 		"symfony/polyfill-php85": "^1.33",
 		"symfony/process": "^6.4.49",
-		"symfony/routing": "^6.4.51",
+		"symfony/routing": "^6.4.53",
 		"symfony/translation": "^6.4.51",
 		"wapmorgan/mp3info": "^0.1.1",
 		"web-auth/webauthn-lib": "^4.9.1"
