@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e1c136763ae4d049dc9fd34e47027cb4",
+    "content-hash": "2cbb83df5cb10de34e75fb610b445670",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -1646,15 +1646,21 @@
         },
         {
             "name": "icewind/smb",
-            "version": "3.8.1",
+            "version": "v3.8.2",
             "source": {
                 "type": "git",
-                "url": "https://codeberg.org/icewind/SMB",
-                "reference": "97063a63b44edc6554966f6121679506b8d85103"
+                "url": "https://codeberg.org/icewind/SMB.git",
+                "reference": "8d9b7872c7b20c2b56fc11257d91e999f9c98796"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://codeberg.org/api/v1/repos/icewind/SMB/archive/8d9b7872c7b20c2b56fc11257d91e999f9c98796.zip",
+                "reference": "8d9b7872c7b20c2b56fc11257d91e999f9c98796",
+                "shasum": ""
             },
             "require": {
                 "icewind/streams": ">=0.7.3",
-                "php": ">=8.2"
+                "php": ">=8.3"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "v3.89.0",
@@ -1679,7 +1685,11 @@
                 }
             ],
             "description": "php wrapper for smbclient and libsmbclient-php",
-            "time": "2025-11-13T16:17:19+00:00"
+            "support": {
+                "issues": "https://codeberg.org/icewind/SMB/issues",
+                "source": "https://codeberg.org/icewind/SMB/tag/v3.8.2"
+            },
+            "time": "2026-12-18T23:45:29+00:00"
         },
         {
             "name": "icewind/streams",
@@ -1688,12 +1698,6 @@
                 "type": "git",
                 "url": "https://codeberg.org/icewind/streams",
                 "reference": "cb2bd3ed41b516efb97e06e8da35a12ef58ba48b"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/icewind1991/Streams/zipball/cb2bd3ed41b516efb97e06e8da35a12ef58ba48b",
-                "reference": "cb2bd3ed41b516efb97e06e8da35a12ef58ba48b",
-                "shasum": ""
             },
             "require": {
                 "php": ">=7.1"
@@ -1720,10 +1724,6 @@
                 }
             ],
             "description": "A set of generic stream wrappers",
-            "support": {
-                "issues": "https://github.com/icewind1991/Streams/issues",
-                "source": "https://github.com/icewind1991/Streams/tree/v0.7.8"
-            },
             "time": "2024-12-05T14:36:22+00:00"
         },
         {
