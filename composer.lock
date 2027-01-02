@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "fa8c111621996a61223c92a45c02e755",
+    "content-hash": "401883d5f503b27b95a6d6aff0856cfa",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -2790,16 +2790,16 @@
         },
         {
             "name": "phpseclib/phpseclib",
-            "version": "2.0.57",
+            "version": "2.0.58",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpseclib/phpseclib.git",
-                "reference": "b848e11ad7610af49acefd5f7219a96d9b4e01c7"
+                "reference": "e646f8c9ab791dc474ab19c3624d74b5531f5530"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/b848e11ad7610af49acefd5f7219a96d9b4e01c7",
-                "reference": "b848e11ad7610af49acefd5f7219a96d9b4e01c7",
+                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/e646f8c9ab791dc474ab19c3624d74b5531f5530",
+                "reference": "e646f8c9ab791dc474ab19c3624d74b5531f5530",
                 "shasum": ""
             },
             "require": {
@@ -2879,7 +2879,7 @@
             ],
             "support": {
                 "issues": "https://github.com/phpseclib/phpseclib/issues",
-                "source": "https://github.com/phpseclib/phpseclib/tree/2.0.57"
+                "source": "https://github.com/phpseclib/phpseclib/tree/2.0.58"
             },
             "funding": [
                 {
@@ -2895,7 +2895,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-20T07:37:51+00:00"
+            "time": "2026-12-21T05:11:33+00:00"
         },
         {
             "name": "pimple/pimple",
